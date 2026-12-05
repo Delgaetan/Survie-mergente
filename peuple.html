@@ -8,7 +8,7 @@ header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px so
 .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 h1{font:600 20px Georgia,serif;margin:0}#day{color:var(--mut);font-size:13px}
 .ctl{display:flex;gap:8px;margin:8px 0 4px}
-.b{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--ln);background:var(--pn);color:var(--ink);font:inherit}
+.b{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--ln);background:var(--pn);color:var(--ink);font:inherit;cursor:pointer}
 .b.p{background:var(--acc);color:var(--on);border-color:var(--acc);flex:1}
 #st{margin:2px 0 0;font-size:13px;color:var(--mut);min-height:20px}
 main{padding:12px 14px 40px;max-width:760px;margin:0 auto}
@@ -17,13 +17,13 @@ h2{font:600 16px Georgia,serif;margin:22px 0 8px}
 article{background:var(--pn);border:1px solid var(--ln);border-radius:12px;padding:10px 12px}
 article.dead{opacity:.5}
 h3{margin:0 0 6px;font:600 15px Georgia,serif}h3 small{font:400 12px system-ui;color:var(--mut);display:block}
-.br{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);margin:2px 0}.br i{width:48px;font-style:normal}
+.br{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);margin:2px 0}.br i{width:52px;font-style:normal}
 .br b{flex:1;height:5px;background:var(--ln);border-radius:3px;overflow:hidden}.br u{display:block;height:100%}
 .inv{font-size:12px;color:var(--mut);margin:6px 0 0}
+.mem{font-size:11px;color:var(--mut);margin:4px 0 0;font-style:italic}
 #lg p,#kn p{margin:0 0 8px;padding-left:10px;border-left:3px solid var(--ln);font-family:Georgia,serif}
 #lg small{font:12px system-ui;color:var(--mut);margin-right:4px}
 .kr{border-color:var(--acc)!important}.ks{border-color:var(--ok)!important}.km{border-color:var(--bad)!important}.kh{border-color:var(--wr)!important}
-.kd{font-style:italic}
 details{margin-top:24px;border-top:1px solid var(--ln);padding-top:10px}summary{cursor:pointer;min-height:36px}
 label{display:block;font-size:13px;color:var(--mut);margin:8px 0 2px}
 input,select{width:100%;min-height:42px;border-radius:8px;border:1px solid var(--ln);background:var(--pn);color:var(--ink);padding:0 10px;font:inherit}
@@ -53,41 +53,81 @@ const PROV={groq:{url:'https://api.groq.com/openai/v1',model:'openai/gpt-oss-120
 let cfg=ld('ia-cfg');
 if(!cfg){let key='';try{key=(LS.getItem('sv-jkey-groq')||'').replace(/^"|"$/g,'')}catch(e){}cfg={p:'groq',url:PROV.groq.url,model:PROV.groq.model,key}}
 
-/* ---------- monde ---------- */
+/* ---------- monde & physique ---------- */
 const ZONES=()=>({
  foret:{n:'Forêt',r:{bois:90,baies:40,gibier:12,champignons:20}},
- riviere:{n:'Rivière',r:{eau:999,poisson:30,argile:30,galets:40,roseaux:30}},
+ riviere:{n:'Rivière',r:{'eau douce':999,poisson:30,argile:30,galets:40,roseaux:30}},
  falaise:{n:'Falaise',r:{pierre:70,silex:25,'minerai vert':8,'minerai rouge':8}},
  prairie:{n:'Prairie',r:{herbe:100,racines:30,gibier:10,'bois mort':20}},
  grotte:{n:'Grotte',r:{pierre:30,sable:30,charbon:10}}});
-const REN=['bois','baies','gibier','champignons','poisson','roseaux','herbe','racines','bois mort','eau'];
+const REN=['bois','baies','gibier','champignons','poisson','roseaux','herbe','racines','bois mort','eau douce','galets','pierre'];
+const EDIBLE=['baies','gibier','poisson','champignons','racines','viande','fruit','fruits','nourriture'];
+const HYDRATING=['eau','eau douce','baies','fruit','fruits'];
+
 function newGame(){
  const z=ZONES(),cap={};for(const k in z)cap[k]={...z[k].r};
  return{day:0,zones:z,cap,disc:[],struct:[],hist:[],log:[],nid:5,
-  ag:[['Aya','curieuse et impulsive','prairie'],['Boran','prudent et têtu','foret'],['Cléo','sociable et gourmande','riviere'],['Dax','solitaire et observateur','falaise']].map(([n,tr,zn],i)=>({id:i+1,name:n,trait:tr,zone:zn,h:1,t:1,e:1,hp:1,inv:{},mem:'',alive:true,born:0}))}}
+  ag:[['Aya','curieuse et impulsive','prairie'],['Boran','prudent et têtu','foret'],['Cléo','sociable et gourmande','riviere'],['Dax','solitaire et observateur','falaise']].map(([n,tr,zn],i)=>({id:i+1,name:n,trait:tr,zone:zn,h:1,t:1,e:1,hp:1,inv:{},mem:'',last:'',alive:true,born:0}))}}
 cfg.calls=cfg.calls||'1';
 let S=ld('ia-save')||newGame(),auto=false,busy=false,calls=0;
 const alive=()=>S.ag.filter(a=>a.alive);
-const L=(k,t)=>{S.log.push({d:S.day,k,t});if(S.log.length>120)S.log.shift()};
+const L=(k,t)=>{S.log.push({d:S.day,k,t});if(S.log.length>150)S.log.shift()};
+
+/* ---------- normalisation & déduplication ---------- */
+const normKey=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+function addDisc(raw){
+ const txt=String(raw||'').trim().slice(0,180);
+ if(txt.length<4)return false;
+ const k=normKey(txt);
+ const exists=S.disc.some(d=>{
+  const dk=normKey(d);
+  return dk===k||dk.includes(k)||k.includes(dk);
+ });
+ if(exists)return false;
+ S.disc.push(txt);
+ if(S.disc.length>40)S.disc.shift();
+ return true;
+}
 
 /* ---------- appel IA ---------- */
-function parse(t){t=String(t||'').replace(/```json|```/gi,'').trim();try{return JSON.parse(t)}catch(e){}const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a>=0&&b>a)return JSON.parse(t.slice(a,b+1));throw new Error('réponse non JSON')}
+function parse(t){
+ t=String(t||'').replace(/```json|```/gi,'').trim();
+ try{return JSON.parse(t)}catch(e){}
+ const a=t.indexOf('{'),b=t.lastIndexOf('}');
+ if(a>=0&&b>a){try{return JSON.parse(t.slice(a,b+1))}catch(e2){}}
+ throw new Error('réponse non JSON');
+}
 async function ask(prompt,temp){
- const base=(cfg.url||'').replace(/\/+$/,'');if(!base||!cfg.model)throw new Error('renseigne l’adresse et le modèle dans Réglages');
+ const base=(cfg.url||'').replace(/\/+$/,'');
+ if(!base||!cfg.model)throw new Error('renseigne l’adresse et le modèle dans Réglages');
  for(let n=0;n<5;n++){
-  const h={'Content-Type':'application/json'};if(cfg.key)h.Authorization='Bearer '+cfg.key;
-  const body={model:cfg.model,temperature:temp,max_tokens:3200,response_format:{type:'json_object'},messages:[{role:'system',content:'Tu réponds uniquement par un objet JSON valide, sans texte autour.'},{role:'user',content:prompt}]};
+  const h={'Content-Type':'application/json'};
+  if(cfg.key)h.Authorization='Bearer '+cfg.key;
+  const body={model:cfg.model,temperature:temp,max_tokens:3200,response_format:{type:'json_object'},messages:[{role:'system',content:'Tu réponds uniquement par un objet JSON valide, sans texte autour. Garde un point de vue cohérent et réaliste.'},{role:'user',content:prompt}]};
   if(/gpt-oss/i.test(cfg.model)&&/groq/i.test(base))body.reasoning_effort='low';
-  let res;try{res=await fetch(base+'/chat/completions',{method:'POST',headers:h,body:JSON.stringify(body)})}catch(e){throw new Error('connexion impossible (adresse, CORS, ou serveur éteint)')}
+  let res;
+  try{res=await fetch(base+'/chat/completions',{method:'POST',headers:h,body:JSON.stringify(body)})}
+  catch(e){throw new Error('connexion impossible (adresse, CORS, ou serveur éteint)')}
   calls++;
-  if(res.status===429){let m='';try{m=await res.text()}catch(e){}
+  if(res.status===429){
+   let m='';try{m=await res.text()}catch(e){}
    let w=parseFloat(res.headers.get('retry-after'));if(!isFinite(w))w=20;
    const day=/per day|tokens per day|TPD|requests per day|RPD/i.test(m);
-   if(day||w>180){const mm=/try again in ([^.\n"]+)/i.exec(m);throw new Error('quota JOURNALIER atteint chez le fournisseur'+(mm?' (retour dans '+mm[1].trim()+')':w>180?' (retour dans ~'+Math.round(w/60)+' min)':'')+'. Change de modèle dans Réglages (chaque modèle a son propre quota), ou utilise un autre fournisseur, ou reviens plus tard.')}
-   w=clamp(Math.ceil(w)+1,3,180);for(let s=w;s>0;s--){st('Limite par minute : reprise dans '+s+' s');await sleep(1000)}continue}
+   if(day||w>180){
+    const mm=/try again in ([^.\n"]+)/i.exec(m);
+    throw new Error('quota JOURNALIER atteint chez le fournisseur'+(mm?' (retour dans '+mm[1].trim()+')':w>180?' (retour dans ~'+Math.round(w/60)+' min)':'')+'. Change de modèle ou de fournisseur dans Réglages.');
+   }
+   w=clamp(Math.ceil(w)+1,3,180);
+   for(let s=w;s>0;s--){st('Limite par minute : reprise dans '+s+' s');await sleep(1000)}
+   continue;
+  }
   if(res.status===401||res.status===403)throw new Error('clé refusée');
-  if(!res.ok){let m='';try{m=(await res.text()).slice(0,140)}catch(e){}throw new Error(/does not exist|model_not_found|decommission/i.test(m)?'modèle introuvable : change-le dans Réglages':'HTTP '+res.status+' '+m)}
-  const d=await res.json();try{return parse(d.choices[0].message.content)}catch(e){if(n>=2)throw e}
+  if(!res.ok){
+   let m='';try{m=(await res.text()).slice(0,140)}catch(e){}
+   throw new Error(/does not exist|model_not_found|decommission/i.test(m)?'modèle introuvable : change-le dans Réglages':'HTTP '+res.status+' '+m);
+  }
+  const d=await res.json();
+  try{return parse(d.choices[0].message.content)}catch(e){if(n>=2)throw e}
  }
  throw new Error('trop de tentatives');
 }
@@ -95,11 +135,11 @@ async function ask(prompt,temp){
 /* ---------- prompts ---------- */
 function world(){return JSON.stringify({jour:S.day,histoire:S.hist.slice(-3),savoirs:S.disc.slice(-20),constructions:S.struct.slice(-12).map(s=>s.zone+': '+s.name),zones:Object.fromEntries(Object.entries(S.zones).map(([k,z])=>[k,z.r]))})}
 function view(a){return{id:a.id,nom:a.name,caractere:a.trait||'',zone:a.zone,hier:a.last||'',avec:alive().filter(o=>o!==a&&o.zone===a.zone).map(o=>o.name),ventre:r2(a.h),eau:r2(a.t),energie:r2(a.e),sante:r2(a.hp),inventaire:a.inv,souvenirs:a.mem}}
-const IGN=`Les personnages viennent d’arriver dans ce monde. Ils sont adultes et débrouillards mais n’ont AUCUN savoir technique : ni feu, ni outils, ni pièges, ni récipients (pas de gourde), ni cuisine, ni construction, ni écriture. Ils agissent comme des animaux curieux : se déplacer, boire à la main, goûter, ramasser, observer, imiter, essayer au hasard. Une idée ne leur vient que si leur vécu (savoirs, souvenirs) la suggère. Ils sont maladroits, ont leur caractère, ne planifient pas à long terme et se trompent souvent. Chacun agit selon SON caractère et SES besoins du moment (ventre ou eau bas : chercher à manger ou à boire), jamais comme les autres : deux personnages ne doivent pas faire la même chose. Ne répète pas une action qui a échoué ou qui n’a rien appris (voir « hier ») : essaie autre chose, goûte autre chose, explore une autre zone. Chacun ne manipule que les objets de son inventaire et les ressources présentes dans SA zone.`;
-const RULES=`Règles du juge : (1) tout ce qui suppose un savoir ou un objet qui n’existe pas encore dans le monde est impossible : ok=false, ou bien transforme l’action en essai maladroit réaliste. (2) Une découverte arrive par accident ou observation (étincelle en frappant des pierres, idée en voyant un objet flotter…), jamais planifiée dès le début, et demande des jours d’essais ; le progrès est lent et peut échouer. (3) Une journée = 3 étapes par personnage (matin, après-midi, soir), chacune de quelques heures de travail ; take ≤ stock de la zone ; use ≤ inventaire ; conservation de la matière dans make. La faim (−1/7 par jour) et la soif (−1/3 par jour) baissent déjà automatiquement : ne les ajoute pas ; on dort la nuit sans que ce soit une étape. (4) Manger : ventre +0.1 à +0.4 ; boire : eau +0.3 à +0.6 ; travail : energie négative ; dormir : positive ; danger, cru, pourri, blessure : sante négative. d (par étape) entre -0.3 et +0.5. (5) savoir = vraie découverte nouvelle, une phrase ; structure = seulement si durable. (6) retient = une phrase gardée en mémoire. (7) naissance seulement si deux adultes sains vivent ensemble depuis longtemps. (8) histoire = fait marquant, factuel, jamais flatteur ; laisse vide s’il n’y a rien de notable. Aucun objet n’apparaît s’il n’est pas dans la zone ou l’inventaire. Sois sobre et strict.`;
+const IGN=`Les personnages viennent d’arriver dans ce monde. Ils sont adultes et débrouillards mais n’ont AUCUN savoir technique : ni feu, ni outils, ni pièges, ni récipients (pas de gourde), ni cuisine, ni construction, ni écriture. Ils agissent comme des humains curieux et réalistes : se déplacer, boire à la main ou au bord de l'eau, goûter, ramasser, observer, essayer. Une idée ne leur vient que si leur vécu (savoirs, souvenirs) la suggère. Ils ont leur caractère et priorisent leurs besoins vitaux (aller à la rivière si eau basse, chercher à manger si ventre bas). Ne répète pas exactement la même action inutile d'un jour à l'autre. Chacun ne manipule que les objets de son inventaire et les ressources présentes dans SA zone. Rédige les récits à la 3e personne avec le nom du personnage.`;
+const RULES=`Règles du juge : (1) tout ce qui suppose un savoir ou un objet absent du monde est impossible : ok=false ou essai maladroit réaliste. (2) Une découverte arrive par observation ou essai concret, sans doublon avec les savoirs déjà acquis. (3) Une journée = 3 étapes (matin, après-midi, soir) ; take ≤ stock de la zone ; use ≤ inventaire ; conservation de la matière dans make. La faim (−0.15/jour), la soif (−0.34/jour) et le repos nocturne (+0.30 énergie) sont déjà appliqués automatiquement : n'ajoute pas d'effet de soif passif supplémentaire. Pour gagner de l'eau (d.eau > 0), il faut être dans une zone avec de l'eau douce (riviere) ou consommer un objet hydratant via use. Pour gagner du ventre (d.ventre > 0), il faut consommer un aliment réel via use. (4) d (par étape) entre -0.3 et +0.5. (5) savoir = fait nouveau non encore connu ; structure = seulement si durable. (6) retient = 1 phrase courte synthétisant l'évolution du jour. (7) histoire = fait factuel notable ou vide. (8) Aucun objet n'apparaît s'il n'est pas dans la zone ou l'inventaire.`;
 const FMT=`{"res":[{"id":1,"etapes":[{"action":"≤12 mots","ok":true,"recit":"≤20 mots","zone":null,"use":{},"take":{},"make":{},"d":{"ventre":0,"eau":0,"energie":0,"sante":0},"savoir":null,"structure":null}],"dit":"≤10 mots ou vide","retient":"≤15 mots"}],"histoire":"≤20 mots ou vide","naissance":null}`;
 function pAgents(){return`Tu incarnes ${alive().length} humains. ${IGN}
-Pour chaque personnage vivant, décide 3 actions simples dans l’ordre (matin, après-midi, soir ; ≤12 mots chacune). Zones : ${Object.keys(S.zones).join(', ')} (changer de zone prend la journée).
+Pour chaque personnage vivant, décide 3 actions simples dans l’ordre (matin, après-midi, soir ; ≤12 mots chacune). Zones : ${Object.keys(S.zones).join(', ')}.
 Monde : ${world()}
 Personnages : ${JSON.stringify(alive().map(view))}
 Réponds : {"actions":[{"id":1,"actions":["matin","après-midi","soir"],"dit":"≤10 mots ou vide"}]}`}
@@ -118,60 +158,154 @@ Réponds : ${FMT} (structure = {"nom","desc"} ; naissance = {"parents":[id,id],"
 
 /* ---------- tour ---------- */
 const int=(v,m)=>clamp(Math.floor(+v||0),0,m);
-function inv(a,k,n){a.inv[k]=(a.inv[k]||0)+n;if(a.inv[k]<=0)delete a.inv[k]}
+function inv(a,k,n){
+ const key=String(k||'').trim().slice(0,40);
+ if(!key)return;
+ a.inv[key]=(a.inv[key]||0)+n;
+ if(a.inv[key]<=0)delete a.inv[key];
+}
 const PER=['matin','après-midi','soir'];
 function apply(J,acts){
- for(const a of alive()){a.h-=.15;a.t-=.34;a.e=Math.min(1,a.e+.3)}
+ for(const a of alive()){
+  a.h=clamp(a.h-.15,0,1);
+  a.t=clamp(a.t-.34,0,1);
+  a.e=clamp(a.e+.30,0,1);
+ }
  for(const r of(J.res||[])){
   const a=S.ag.find(x=>x.id==r.id&&x.alive);if(!a)continue;
-  const steps=(Array.isArray(r.etapes)&&r.etapes.length?r.etapes:[r]).slice(0,3),act=acts[a.id],did=[];
+  const steps=(Array.isArray(r.etapes)&&r.etapes.length?r.etapes:[r]).slice(0,3);
+  const act=acts[a.id],did=[];
   steps.forEach((q,i)=>{
    if(!q||typeof q!=='object')return;
    const ok=q.ok!==false;
-   if(ok&&q.zone&&S.zones[q.zone])a.zone=q.zone;
+   let moved=false;
+   if(ok&&q.zone&&S.zones[q.zone]&&q.zone!==a.zone){a.zone=q.zone;moved=true}
    const Z=S.zones[a.zone];
-   if(q.use)for(const k in q.use){const n=Math.min(int(q.use[k],12),a.inv[k]||0);if(n)inv(a,k,-n)}
+
+   // Suivi strict de ce qui est réellement consommé ou prélevé pendant l'étape
+   let ateFood=false,drankWater=false;
+   if(q.use)for(const k in q.use){
+    const rk=k==='eau'?'eau douce':k;
+    const n=Math.min(int(q.use[k],12),a.inv[rk]||a.inv[k]||0);
+    if(n>0){
+     inv(a,a.inv[rk]?rk:k,-n);
+     const nk=normKey(rk);
+     if(EDIBLE.some(e=>nk.includes(e)))ateFood=true;
+     if(HYDRATING.some(w=>nk.includes(w)))drankWater=true;
+    }
+   }
    if(ok){
-    if(q.take)for(const k in q.take){const n=Math.min(int(q.take[k],12),Z.r[k]||0);if(n){Z.r[k]-=n;inv(a,k,n)}}
-    let tot=0;if(q.make)for(const k in q.make){const n=int(q.make[k],8-tot);if(n>0){tot+=n;inv(a,String(k).slice(0,40),n)}}
-    while(Object.keys(a.inv).length>30)delete a.inv[Object.keys(a.inv)[0]];
-   }else a.e-=.04;
-   const d=q.d||{};a.h+=clamp(+d.ventre||0,-.3,.5);a.t+=clamp(+d.eau||0,-.3,.5);a.e+=clamp(+d.energie||0,-.3,.5);a.hp+=clamp(+d.sante||0,-.3,.3);
-   a.h=clamp(a.h,0,1);a.t=clamp(a.t,0,1);a.e=clamp(a.e,0,1);
+    if(q.take)for(const k in q.take){
+     const rk=k==='eau'?'eau douce':k;
+     const n=Math.min(int(q.take[k],12),Z.r[rk]||0);
+     if(n>0){
+      Z.r[rk]-=n;
+      inv(a,rk,n);
+     }
+    }
+    let tot=0;
+    if(q.make)for(const k in q.make){
+     const n=int(q.make[k],8-tot);
+     if(n>0){tot+=n;inv(a,k,n)}
+    }
+    while(Object.keys(a.inv).length>20)delete a.inv[Object.keys(a.inv)[0]];
+   }else a.e=clamp(a.e-.04,0,1);
+
+   const d=q.d||{};
+   let dv=clamp(+d.ventre||0,-.3,.5);
+   let de=clamp(+d.eau||0,-.3,.5);
+   let den=clamp(+d.energie||0,-.3,.5);
+   let dhp=clamp(+d.sante||0,-.3,.3);
+
+   // Validation physique stricte de la faim et de la soif
+   if(dv>0&&!ateFood)dv=0;
+   const hasWaterSource=(Z.r['eau douce']||0)>0;
+   const actionTxt=normKey((q.action||'')+' '+(q.recit||''));
+   const triedToDrink=/\b(boit|boire|avale|sirote|lap)\b/.test(actionTxt);
+   if(de>0){
+    if(hasWaterSource&&triedToDrink){
+     Z.r['eau douce']=Math.max(0,(Z.r['eau douce']||0)-1);
+    }else if(!drankWater){
+     de=0;
+    }
+   }
+   if(moved)den=Math.min(den,-.08);
+
+   a.h=clamp(a.h+dv,0,1);
+   a.t=clamp(a.t+de,0,1);
+   a.e=clamp(a.e+den,0,1);
+   a.hp=clamp(a.hp+dhp,0,1);
+
    did.push(String(q.action||'').slice(0,40)+(ok?'':' (échec)'));
    L('r',a.name+(steps.length>1?' ('+(PER[i]||'')+')':'')+' — '+String(q.recit||q.action||'…').slice(0,240));
-   if(ok&&typeof q.savoir==='string'&&q.savoir.length>3&&!S.disc.includes(q.savoir.slice(0,200))){S.disc.push(q.savoir.slice(0,200));L('s','Découverte : '+q.savoir.slice(0,200))}
-   if(ok&&q.structure&&q.structure.nom&&S.struct.length<60){S.struct.push({zone:Z.n,name:String(q.structure.nom).slice(0,50),desc:String(q.structure.desc||'').slice(0,120)});L('r',a.name+' construit : '+String(q.structure.nom).slice(0,50))}
+   if(ok&&typeof q.savoir==='string'&&addDisc(q.savoir)){
+    L('s','Découverte : '+S.disc[S.disc.length-1]);
+   }
+   if(ok&&q.structure&&q.structure.nom&&S.struct.length<60){
+    const sn=String(q.structure.nom).slice(0,50),sd=String(q.structure.desc||'').slice(0,120);
+    if(!S.struct.some(s=>s.zone===Z.n&&normKey(s.name)===normKey(sn))){
+     S.struct.push({zone:Z.n,name:sn,desc:sd});
+     L('r',a.name+' construit : '+sn);
+    }
+   }
   });
   a.last=(did.filter(Boolean).join(' ; ')||(act&&act.action)||'').slice(0,140);
   if(act&&act.dit)L('d',a.name+' : « '+String(act.dit).slice(0,160)+' »');
-  if(r.retient)a.mem=(a.mem+' '+String(r.retient).slice(0,160)).trim().slice(-450);
+  if(r.retient){
+   const note=String(r.retient).trim().slice(0,140);
+   if(note&&!normKey(a.mem).includes(normKey(note))){
+    a.mem=(a.mem?(a.mem+' · '):'')+note;
+    a.mem=a.mem.slice(-360);
+   }
+  }
  }
- if(J.histoire&&String(J.histoire).length>8){S.hist.push(String(J.histoire).slice(0,160));if(S.hist.length>12)S.hist.shift();L('h',String(J.histoire).slice(0,160))}
+ if(J.histoire&&String(J.histoire).trim().length>8){
+  const htxt=String(J.histoire).trim().slice(0,160);
+  if(!S.hist.includes(htxt)){
+   S.hist.push(htxt);if(S.hist.length>12)S.hist.shift();
+   L('h',htxt);
+  }
+ }
  const n=J.naissance;
- if(n&&Array.isArray(n.parents)&&n.nom&&alive().length<14){const p=n.parents.map(i=>S.ag.find(x=>x.id==i&&x.alive));
-  if(p[0]&&p[1]&&p[0]!==p[1]&&p[0].zone===p[1].zone){const c={id:S.nid++,name:String(n.nom).slice(0,20),zone:p[0].zone,h:.7,t:.7,e:.8,hp:1,inv:{},mem:'Enfant de '+p[0].name+' et '+p[1].name+'.',alive:true,born:S.day};S.ag.push(c);L('s','Naissance : '+c.name)}}
- for(const a of alive()){
-  let dm=0;if(a.h<=0)dm+=.5;if(a.t<=0)dm+=1;if(a.e<=0)dm+=.2;
-  a.hp=dm?a.hp-dm:Math.min(1,a.hp+.05);
-  if(a.hp<=0){a.alive=false;a.hp=0;L('m',a.name+' est mort'+(a.t<=0?' de soif':a.h<=0?' de faim':' d’épuisement ou de ses blessures')+'.')}
+ if(n&&Array.isArray(n.parents)&&n.nom&&alive().length<14){
+  const p=n.parents.map(i=>S.ag.find(x=>x.id==i&&x.alive));
+  if(p[0]&&p[1]&&p[0]!==p[1]&&p[0].zone===p[1].zone&&p[0].hp>.6&&p[1].hp>.6&&p[0].h>.5&&p[1].h>.5){
+   const c={id:S.nid++,name:String(n.nom).slice(0,20),zone:p[0].zone,h:.7,t:.7,e:.8,hp:1,inv:{},mem:'Enfant de '+p[0].name+' et '+p[1].name+'.',last:'',alive:true,born:S.day};
+   S.ag.push(c);L('s','Naissance : '+c.name);
+  }
  }
- for(const k in S.zones){const z=S.zones[k].r,c=S.cap[k];for(const x of REN)if(c[x]!==undefined)z[x]=Math.min(c[x],(z[x]||0)+Math.max(1,Math.round(c[x]*.04)))}
+ for(const a of alive()){
+  let dm=0;
+  if(a.h<=0)dm+=.5;
+  if(a.t<=0)dm+=1;
+  if(a.e<=0)dm+=.2;
+  a.hp=clamp(dm?a.hp-dm:a.hp+.05,0,1);
+  if(a.hp<=0){
+   a.alive=false;a.hp=0;
+   L('m',a.name+' est mort'+(a.t<=0?' de soif':a.h<=0?' de faim':' d’épuisement ou de ses blessures')+'.');
+  }
+ }
+ for(const k in S.zones){
+  const z=S.zones[k].r,c=S.cap[k];
+  for(const x of REN)if(c[x]!==undefined)z[x]=Math.min(c[x],(z[x]||0)+Math.max(1,Math.round(c[x]*.04)));
+ }
 }
 async function turn(){
  if(busy)return;busy=true;
  try{
-  if(!alive().length){auto=false;st('Plus personne en vie. Reset pour recommencer.');return}
+  if(!alive().length){auto=false;$('#go').textContent='Lancer';st('Plus personne en vie. Reset pour recommencer.');return}
   let J,acts={};
   if(cfg.calls==='1'){
-   st('Les personnages agissent, le juge tranche…');J=await ask(pCombined(),.9);
+   st('Les personnages agissent, le juge tranche…');
+   J=await ask(pCombined(),.85);
    for(const x of(J.res||[]))if(x&&x.id!=null)acts[x.id]={action:(x.etapes||[]).map(e=>e&&e.action).filter(Boolean).join(' ; ').slice(0,300),dit:String(x.dit||'').slice(0,200)};
   }else{
    st('Les personnages réfléchissent…');
    const A=await ask(pAgents(),.8),list=Array.isArray(A)?A:(A.actions||A.personnages||[]);
    for(const x of list)if(x&&x.id!=null)acts[x.id]={action:(Array.isArray(x.actions)?x.actions.join(' ; '):String(x.action||'se reposer')).slice(0,300),acts:Array.isArray(x.actions)?x.actions.slice(0,3):null,dit:String(x.dit||'').slice(0,200)};
    const jin=alive().map(a=>({id:a.id,nom:a.name,zone:a.zone,inventaire:a.inv,ventre:r2(a.h),eau:r2(a.t),energie:r2(a.e),actions:(acts[a.id]&&acts[a.id].acts)||[(acts[a.id]||{action:'se repose'}).action],dit:(acts[a.id]||{}).dit||''}));
-   st('Le juge tranche…');J=await ask(pJudge(jin),.3);
+   st('Le juge tranche…');
+   J=await ask(pJudge(jin),.25);
   }
   apply(J,acts);S.day++;put('ia-save',S);render();st(auto?'Tour terminé.':'En pause.');
  }catch(e){auto=false;$('#go').textContent='Lancer';st('Erreur : '+e.message)}
@@ -184,19 +318,5 @@ function st(t){$('#st').textContent=t}
 const bar=(l,v,c)=>`<div class="br"><i>${l}</i><b><u style="width:${clamp(v,0,1)*100}%;background:${c}"></u></b></div>`;
 function render(){
  $('#day').textContent='Jour '+S.day+' · '+alive().length+' en vie · '+calls+' appels';
- $('#ag').innerHTML=S.ag.map(a=>`<article class="${a.alive?'':'dead'}"><h3>${esc(a.name)}<small>${esc((S.zones[a.zone]||{}).n||a.zone)}${a.alive?'':' · mort'}</small></h3>${bar('ventre',a.h,'var(--wr)')}${bar('eau',a.t,'var(--acc)')}${bar('énergie',a.e,'var(--ok)')}${bar('santé',a.hp,'var(--bad)')}<p class="inv">${Object.entries(a.inv).map(([k,n])=>esc(k)+' ×'+n).join(', ')||'rien sur lui'}</p></article>`).join('');
- $('#lg').innerHTML=S.log.slice(-50).reverse().map(e=>`<p class="k${e.k}"><small>J${e.d}</small>${esc(e.t)}</p>`).join('')||'<p class="n">Rien encore. Appuie sur Lancer.</p>';
- $('#kn').innerHTML=(S.disc.map(d=>`<p class="ks">${esc(d)}</p>`).join('')+S.struct.map(s=>`<p class="kr">${esc(s.name)} <small>(${esc(s.zone)})</small> ${esc(s.desc)}</p>`).join(''))||'<p class="n">Aucune découverte pour l’instant.</p>';
-}
-$('#go').onclick=()=>{if(auto){auto=false;$('#go').textContent='Lancer';st('Pause après ce tour…')}else{auto=true;$('#go').textContent='Pause';loop()}};
-$('#one').onclick=()=>{if(!auto)turn()};
-let ra=false;$('#rs').onclick=()=>{
- if(!ra){ra=true;$('#rs').textContent='Confirmer ?';setTimeout(()=>{ra=false;$('#rs').textContent='Reset'},4000);return}
- auto=false;S=newGame();LS.removeItem('ia-save');calls=0;ra=false;$('#rs').textContent='Reset';$('#go').textContent='Lancer';st('Nouveau monde.');render()};
-function sync(){$('#cl').value=cfg.calls;$('#pv').value=cfg.p;$('#ur').value=cfg.url;$('#md').value=cfg.model;$('#ky').value=cfg.key||''}
-$('#pv').onchange=e=>{cfg.p=e.target.value;cfg.url=PROV[cfg.p].url;cfg.model=PROV[cfg.p].model;put('ia-cfg',cfg);sync()};
-$('#cl').onchange=e=>{cfg.calls=e.target.value;put('ia-cfg',cfg)};
-for(const[i,k]of[['ur','url'],['md','model'],['ky','key']])$('#'+i).onchange=e=>{cfg[k]=e.target.value.trim();put('ia-cfg',cfg)};
-sync();render();
-if(!cfg.key&&cfg.p!=='ollama'){$('#set').open=true;st('Colle ta clé API dans Réglages pour commencer.')}
-</script></body></html>
+ $('#ag').innerHTML=S.ag.map(a=>`<article class="${a.alive?'':'dead'}"><h3>${esc(a.name)}<small>${esc((S.zones[a.zone]||{}).n||a.zone)}${a.alive?'':' · mort'}</small></h3>${bar('ventre',a.h,'var(--wr)')}${bar('eau',a.t,'var(--acc)')}${bar('énergie',a.e,'var(--ok)')}${bar('santé',a.hp,'var(--bad)')}<p class="inv">${Object.entries(a.inv).map(([k,n])=>esc(k)+' ×'+n).join(', ')||'rien sur lui'}</p>${a.mem?`<p class="mem">${esc(a.mem)}</p>`:''}</article>`).join('');
+ $('#lg').innerHTML=S.log.slice(-50)
